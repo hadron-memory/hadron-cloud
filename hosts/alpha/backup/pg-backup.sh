@@ -20,7 +20,7 @@ set -euo pipefail
 
 BACKUP_DIR=${PG_BACKUP_DIR:-/root/backup}
 DATABASES=(hadron)
-RETENTION_HOURS=12   # 2026-11-07 Holger: local 12 h; off-site tiers are the longer history (was RETENTION_DAYS=2)
+RETENTION_HOURS=8    # 2026-11-30 Holger: local 8 h (was 12 h since 2026-11-07); off-site tiers are the longer history
 HOST=alpha
 BUCKET="hetzner:baragaun-alpha-backups"
 REMOTE="${BUCKET}/hourly"
