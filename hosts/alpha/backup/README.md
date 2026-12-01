@@ -17,14 +17,14 @@ The two are complementary (PITR + portable logical dumps), not either/or.
 
 | Copy | Location | Retention | Pruned by |
 |---|---|---|---|
-| Local | `/root/backup/` | **12 hours** (`RETENTION_HOURS=12`, since 2026-11-07) | `prune_local` in `pg-backup.sh`, on every exit |
+| Local | `/root/backup/` | **8 hours** (`RETENTION_HOURS=8`, since 2026-11-30; 12 hours from 2026-11-07) | `prune_local` in `pg-backup.sh`, on every exit |
 | Offsite hourly | `hetzner:baragaun-alpha-backups/hourly/` | 3 days | bucket lifecycle rule |
 | Offsite daily | `hetzner:baragaun-alpha-backups/daily/` | 30 days | bucket lifecycle rule |
 | Offsite weekly | `hetzner:baragaun-alpha-backups/weekly/` | 90 days | bucket lifecycle rule |
 
 - **Local prune guard.** A local dump or globals file older than `RETENTION_HOURS` is deleted only when the `hourly/` listing has an object of the same name and size. If the listing fails, every aged file is kept. Empty files are removed. The prune runs from the EXIT trap, so it also runs after a failed dump or upload.
 - **Off-site.** The script never deletes off-site objects; the bucket's lifecycle rules expire them. Each run uploads with `rclone copy --max-age 3h`, so a missed upload heals on the next run, but an old local file is never re-uploaded. The first run of each UTC day copies that run's files server-side to `daily/`, and on Sundays to `weekly/`.
-- **Why 12 hours.** On 2026-11-07 dumps were 1.4 GB each and two days of hourly dumps held 59 GB. The off-site tiers are the longer history, so local copies only cover the most recent half day (Holger, 2026-11-07).
+- **Why 8 hours.** On 2026-11-07 dumps were 1.4 GB each and two days of hourly dumps held 59 GB, so local retention went from two days to 12 hours (Holger, 2026-11-07). On 2026-11-30 the root disk reached 87%, and Holger cut it to 8 hours (option B of team chat #159825). The off-site tiers are the longer history, so local copies only cover the most recent few hours.
 - **Operator flags.** `PG_BACKUP_PRUNE_ONLY=1` skips the dump and upload; `PG_BACKUP_PRUNE_DRY=1` prints `would-prune:` instead of deleting. `PG_BACKUP_DIR` overrides `/root/backup`.
 
 > **Not staged (finding, 2026-11-07).** The live script writes each dump and the globals file **directly to its final name**. The `.partial` staging, the publish-by-hard-link and the same-minute overwrite refusal from #8 are not in the script running on alpha, so a dump that fails or is interrupted leaves a truncated file under a final name, and the next run's `rclone copy` may upload it. `pg_restore -l` still checks each dump, and a failure fails the unit. `test-pg-backup.sh` encodes #8's behavior and fails against this script; it is the acceptance test for restoring the staging.
@@ -132,7 +132,7 @@ columns (same caveat as `hadron-server`'s `db:dev-from-prod`).
   Inspect existing dumps with `pg_restore -l` and investigate missing or
   suspicious globals; quarantine suspect files before a new upload. The TOC
   check is not a full restore test. No such audit is performed by this PR.
-- **Disk headroom.** On 2026-11-07, two days of hourly dumps (1.4 GB each) held 59 GB with the root disk at 80%. That prompted the 12-hour local retention. The local set now grows only with dump size, about 12 × the dump size. The host manager's prod-health tick reports above 85%.
+- **Disk headroom.** On 2026-11-07, two days of hourly dumps (1.4 GB each) held 59 GB with the root disk at 80%. That prompted the 12-hour local retention, cut to 8 hours on 2026-11-30 at 87%. The local set now grows only with dump size, about 8 × the dump size. The host manager's prod-health tick reports above 85%.
 - **MongoDB is not yet covered** (no `mongodump` timer).
 - **Host config** (Komodo/Traefik/certs under `/root/komodo/`) is not yet
   in any backup — easy add: tar it into the same job.
