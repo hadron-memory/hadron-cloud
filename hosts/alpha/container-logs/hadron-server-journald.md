@@ -23,8 +23,21 @@ Config only. It takes effect when the next normal deploy recreates the container
 ssh root@alpha
 journalctl -t hadron-server --since -1h            # all hadron-server containers
 journalctl CONTAINER_NAME=hadron-server -o short-iso
-journalctl -t hadron-server CONTAINER_ID=<12-char id>   # one container, also after removal
 docker logs hadron-server                          # still works for the running container
+```
+
+One container, also after its removal, by its 12-character ID. journald stores the ID as the field `CONTAINER_ID`; set the variable first, because a literal `<12-char id>` placeholder is a shell redirection and fails (`bash -n` rejects it):
+
+```bash
+# 1. Find the former container's ID from the journal: show the last entry in a time window
+#    around when it ran (adjust the window), and read its CONTAINER_ID field.
+journalctl -t hadron-server --since "2026-11-10 11:00" --until "2026-11-10 11:30" -o verbose -n 1 | grep CONTAINER_ID=
+#    Or list every ID that has logged (unordered; match each against a time window as above):
+journalctl -t hadron-server -F CONTAINER_ID
+
+# 2. Use it, quoted.
+CONTAINER_ID="0123456789ab"        # replace with the 12 characters found above
+journalctl -t hadron-server CONTAINER_ID="$CONTAINER_ID" -o short-iso
 ```
 
 ## Rollback
@@ -33,6 +46,8 @@ Set `extra_args` back to the "before" line above in Komodo (UI, or `UpdateDeploy
 
 ## Verify on the first deploy after the change
 
-`docker inspect -f '{{json .HostConfig.LogConfig}}' hadron-server` shows `{"Type":"journald","Config":{"tag":"hadron-server"}}`; `journalctl -t hadron-server` has the new container's boot lines; after the deploy, the outgoing container's lines are still readable by its `CONTAINER_ID`.
+The container this change replaced used `json-file`, so its logs were never in journald and removing it deletes them. If those logs are needed, capture them (`docker logs`) **before** the first deploy removes it; checking the journal afterwards cannot show them preserved.
+
+On the first deploy, check the **new** container only: `docker inspect -f '{{json .HostConfig.LogConfig}}' hadron-server` shows `{"Type":"journald","Config":{"tag":"hadron-server"}}`, and `journalctl -t hadron-server` has its boot lines. Preservation of a removed journald-backed container is checked on a **later** deploy: after it, the outgoing container's lines are still readable by its `CONTAINER_ID` (see "Reading the logs").
 
 **Verified 2026-11-11 06:28Z (Otto, read only).** The first deploy after the change booted at 23:44Z and the logs have been on journald since. The running container (0.0.1918) shows the LogConfig above. `docker logs` and `journalctl -t hadron-server` both work. The journal holds the lines of 22 containers that have since been removed, and they are still readable by `CONTAINER_ID`.
