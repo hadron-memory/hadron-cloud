@@ -1,12 +1,14 @@
 # Container log limits on alpha
 
-Docker's default `json-file` log driver has no size limit, and alpha has no `/etc/docker/daemon.json`. Before this change, every container's log except `hadron-server`'s (capped since 2026-10-28) could grow until the disk filled. An 18 GB `hadrontool-slack` log was one cause of the 2026-09-29 disk-full outage (#13, `hrn:node:hadronmemory.com:dev:ops:alpha:docker-log-rotation-gap`).
+Docker's default `json-file` log driver has no size limit, and on 2026-11-07 alpha had no `/etc/docker/daemon.json`. Before this change, every container's log except `hadron-server`'s (capped since 2026-10-28) could grow until the disk filled. An 18 GB `hadrontool-slack` log was one cause of the 2026-09-29 disk-full outage (#13, `hrn:node:hadronmemory.com:dev:ops:alpha:docker-log-rotation-gap`).
 
-> **Current state (hadron-server).** Since 2026-11-10 `hadron-server` uses the `journald` log driver, not `json-file`: its `max-size`/`max-file` options were replaced, because Docker refuses them under `journald`, and its retention is the host journal's. See [hadron-server-journald.md](hadron-server-journald.md) (hadron-cloud#16). The sections below describe the `json-file` limit as of 2026-11-07 and still apply to the `json-file` deployments; the statements about `hadron-server` carrying these options are historical.
+> **hadron-server since 2026-11-10.** Since 2026-11-10 `hadron-server` uses the `journald` log driver, not `json-file`: its `max-size`/`max-file` options were replaced, because Docker refuses them under `journald`, and its retention is the host journal's. See [hadron-server-journald.md](hadron-server-journald.md) (hadron-cloud#16). Everything else in this file is a record of a one-time inspection and change on 2026-11-07, not a check of the host today; the statements about `hadron-server` carrying these options are historical.
+
+> **Before you run anything on alpha.** The 2026-11-07 work ran under the register row "hadron-cloud#13: bound alpha's Docker container logs", which was one-time and is used and closed. It authorizes nobody to repeat it. Any read or change on alpha described here, including the check at the end, needs an applicable **current** row in the authorization register first.
 
 ## The limit (json-file deployments)
 
-Each `json-file` Komodo deployment carries these Docker run arguments in its `extra_args`, after any arguments it already had:
+On 2026-11-07, each deployment capped then got these Docker run arguments in its `extra_args`, after any arguments it already had. Not every `json-file` container was capped: see the exceptions under "State on 2026-11-07".
 
 ```
 --log-opt max-size=50m --log-opt max-file=5
@@ -28,7 +30,7 @@ Capped and recreated once, on the same image (the configured build version is th
 
 Capped in config only, not deployed: `hadrontool-slack`. It has been stopped since 2026-09-29, and a deploy would start it. It takes the cap whenever it is next deployed.
 
-Not yet capped. Each needs its own decision:
+Left uncapped on 2026-11-07, eight containers. Each needs its own decision, and their state since then has not been verified:
 
 | Container | Why it was left |
 | --- | --- |
@@ -38,6 +40,8 @@ Not yet capped. Each needs its own decision:
 | `komodo-core-1`, `komodo-periphery-1`, `komodo-traefik-1` | Komodo's own compose stack, not a Komodo deployment. Recreating Traefik interrupts every public route. |
 
 ## Check
+
+This is a production read: run it only under a current register grant (see the note at the top). It is how the 2026-11-07 state was read.
 
 ```bash
 ssh root@alpha 'for c in $(docker ps --format "{{.Names}}"); do echo "$c $(docker inspect -f "{{json .HostConfig.LogConfig}}" $c)"; done'
