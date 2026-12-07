@@ -2,7 +2,7 @@
 
 **Why.** With Docker's `json-file` driver a container's log is deleted with the container, and Komodo removes the old container on every deploy. On 2026-11-10 the 11:22Z deploy stop (0.0.1874 → 0.0.1875) exited 1 and its logs were already gone (hadron-cloud#15, hadron-server#3845). With `journald` the logs live in the host journal and outlive the container.
 
-**What changed (2026-11-10, Otto, register row "hadron-cloud#15 / hadron-server#3845: keep hadron-server's container logs").** The `hadron-server` Komodo Deployment's `extra_args`, and nothing else:
+**What changed (applied 2026-11-10 23:23Z by Otto, register row "hadron-cloud#15 / hadron-server#3845: keep hadron-server's container logs").** The `hadron-server` Komodo Deployment's `extra_args`, and nothing else:
 
 ```
 before: --add-host=host.docker.internal:host-gateway --memory=6g --log-opt max-size=50m --log-opt max-file=5
@@ -11,11 +11,15 @@ after:  --add-host=host.docker.internal:host-gateway --memory=6g --log-driver jo
 
 The json-file caps had to be **replaced**, not kept: `max-size`/`max-file` are json-file options and Docker refuses them under `journald`, so the next deploy would have failed to start the container.
 
-Config only. It takes effect when the next normal deploy recreates the container; no restart was triggered for it. No `daemon.json`, no dockerd restart, no other container. The old value is saved on alpha in `/root/komodo/hadron-server-extra-args-before-journald-20261110.json`.
+Config only: no restart was triggered for it. It took effect at the next normal deploy, whose container (the first on journald) booted 2026-11-10 23:44Z. No `daemon.json`, no dockerd restart, no other container. The old value is saved on alpha in `/root/komodo/hadron-server-extra-args-before-journald-20261110.json`.
 
-**Disk bound.** journald, not Docker, bounds it: alpha's journal is persistent (`/var/log/journal`) with the default cap (4 GB, about six months of host logs on 2026-11-10). hadron-server logs a few KB per minute.
+**Disk bound.** journald, not Docker, bounds it: alpha's journal is persistent (`/var/log/journal`). The journal is shared by every service on the host, so there is no per-service bound, and how long hadron-server's lines stay depends on everything else that logs there. No cap or retention has been measured for this record (the register row records none); read the host's journald settings and `journalctl --disk-usage` under a current grant before relying on a figure.
 
 **Rehearsed** first on the `otto-bg` Incus stack (Komodo 2.3.4, alpha runs 2.3.3; Docker 26 vs alpha's 29, both list the journald plugin): a Deployment with these exact args deployed, redeployed and was destroyed. Both containers' log lines stayed in the journal after removal, while `docker logs` on the removed container failed.
+
+## Before you run anything below
+
+Everything below on alpha is production: reading the journal or `docker` state is a production read, and the rollback is a production change. Each needs an applicable **current** row in the authorization register before you run it. The 2026-11-10 row above was one-time and is used: it covered Otto's change and its first-deploy verification, and it authorizes nobody to repeat them.
 
 ## Reading the logs
 
@@ -44,10 +48,12 @@ journalctl -t hadron-server CONTAINER_ID="$CONTAINER_ID" -o short-iso
 
 Set `extra_args` back to the "before" line above in Komodo (UI, or `UpdateDeployment` with only `extra_args`). It takes effect at the next deploy, like the change itself.
 
-## Verify on the first deploy after the change
+## How the change was verified (historical)
+
+This is the sequence the 2026-11-10 grant covered, kept as a record. Repeating any step needs a current grant (see above).
 
 The container this change replaced used `json-file`, so its logs were never in journald and removing it deletes them. If those logs are needed, capture them (`docker logs`) **before** the first deploy removes it; checking the journal afterwards cannot show them preserved.
 
-On the first deploy, check the **new** container only: `docker inspect -f '{{json .HostConfig.LogConfig}}' hadron-server` shows `{"Type":"journald","Config":{"tag":"hadron-server"}}`, and `journalctl -t hadron-server` has its boot lines. Preservation of a removed journald-backed container is checked on a **later** deploy: after it, the outgoing container's lines are still readable by its `CONTAINER_ID` (see "Reading the logs").
+On the first deploy, the check was of the **new** container only: `docker inspect -f '{{json .HostConfig.LogConfig}}' hadron-server` shows `{"Type":"journald","Config":{"tag":"hadron-server"}}`, and `journalctl -t hadron-server` has its boot lines. Preservation of a removed journald-backed container could only be checked on a **later** deploy: after it, the outgoing container's lines are still readable by its `CONTAINER_ID` (see "Reading the logs").
 
-**Verified 2026-11-11 06:28Z (Otto, read only).** The first deploy after the change booted at 23:44Z and the logs have been on journald since. The running container (0.0.1918) shows the LogConfig above. `docker logs` and `journalctl -t hadron-server` both work. The journal holds the lines of 22 containers that have since been removed, and they are still readable by `CONTAINER_ID`.
+**Verified 2026-11-11 06:28Z (Otto, read only, under the 2026-11-10 row).** First-deploy check: the first journald container booted 2026-11-10 23:44Z, and the running container (0.0.1918) shows the LogConfig above; `docker logs` and `journalctl -t hadron-server` both work. Preservation check: by then 22 journald-backed containers had been removed, and their lines were still readable by `CONTAINER_ID`. Nothing changed during verification. These are facts as of 2026-11-11, not a check of the host today.
